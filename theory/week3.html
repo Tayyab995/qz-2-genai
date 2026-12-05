@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 3 · CNN</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w3">← <b>W3 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html" class="cur"><b>Week 3 · CNN</b></a>
+<div class="sub">
+<a href="#why">1 · Why CNN</a>
+<a href="#conv">2 · Convolution</a>
+<a href="#size">3 · Output size</a>
+<a href="#params">4 · Parameters</a>
+<a href="#pool">5 · Pooling &amp; GAP</a>
+<a href="#flow">6 · Shape through a CNN</a>
+<a href="#rf">7 · Receptive field</a>
+<a href="#traps">8 · Traps</a>
+</div>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 3 · CNN</h1>
+<pre>image (C, H, W) → [conv → ReLU → pool] × k → flatten / GAP → Linear → class scores</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="why"><summary>1 · Why CNN</summary><div class="body">
+<ul>
+<li>A Week 1 network (fully connected) on a 224×224×3 image: every neuron needs 150,528 weights → too many, and it ignores which pixels are neighbours.</li>
+<li>CNN: a small <b>filter</b> (e.g. 3×3) slides over the image. The <b>same weights</b> are reused at every position → far fewer params, and it looks at local patterns (edges, textures).</li>
+</ul>
+</div></details>
+
+<details class="part" id="conv"><summary>2 · Convolution</summary><div class="body">
+<ul>
+<li><b>Filter / kernel</b> = a small K×K block of weights. Its <b>depth = input channels</b> (an RGB filter is 3×3×3).</li>
+<li>At each position: multiply filter × the patch under it, add everything + bias → <b>one number</b>.</li>
+<li>Slide over the whole image → one 2D grid = one <b>feature map</b>.</li>
+<li><b>One filter → one output channel.</b> 16 filters → 16 output channels.</li>
+<li><b>Stride S</b> = how many pixels the filter jumps each step. <b>Padding P</b> = zeros added around the border.</li>
+<li><code>nn.Conv2d(in_channels, out_channels, kernel_size, stride=1, padding=0)</code>. in_channels must equal the input's channels.</li>
+</ul>
+</div></details>
+
+<details class="part" id="size"><summary>3 · Output size</summary><div class="body">
+<pre>O = ⌊(N + 2P − K) / S⌋ + 1</pre>
+<p>N = input size, K = kernel, P = padding per side, S = stride. Example: 28, K=5, P=0, S=1 → 24.</p>
+<table>
+<tr><th>Increase…</th><th>Output size</th></tr>
+<tr><td>Padding P</td><td>↑ grows</td></tr>
+<tr><td>Kernel K</td><td>↓ shrinks</td></tr>
+<tr><td>Stride S</td><td>↓ shrinks</td></tr>
+<tr><td>Number of filters</td><td>H×W <b>unchanged</b>; only the depth (channels) grows</td></tr>
+</table>
+<ul>
+<li>Max reduction → low padding + high stride.</li>
+<li><b>"Same" padding</b> (stride 1): output = input → <code>P = (K − 1)/2</code>. K=3 → P=1, K=5 → P=2, K=7 → P=3.</li>
+<li><b>"Same" with stride S</b> (PyTorch/TF): output = <code>⌈N / S⌉</code>. Example: 100, S=3 → 34.</li>
+</ul>
+</div></details>
+
+<details class="part" id="params"><summary>4 · Parameters</summary><div class="body">
+<pre>conv params = K · K · C_in · C_out  +  C_out
+              └── weights ───────┘     └ biases (one per filter)</pre>
+<ul>
+<li>Example: <code>Conv2d(3, 32, 3)</code> → 3·3·3·32 + 32 = 896.</li>
+<li><b>Does not depend on the image size</b> (H, W) or batch size. Resize the image → same params.</li>
+<li><b>1×1 conv</b>: K=1 → params = <code>C_in · C_out (+ C_out)</code>. Keeps H×W, only changes the number of channels. 20×20×128 with 16 filters → 20×20×16, 2048 weights.</li>
+<li>A filter as big as the whole image (K = N, no padding) outputs 1×1 → it's the same as a fully connected layer: same param count.</li>
+<li>Linear layer (Week 1): <code>n·m + m</code>.</li>
+</ul>
+</div></details>
+
+<details class="part" id="pool"><summary>5 · Pooling &amp; GAP</summary><div class="body">
+<ul>
+<li><b>Max pool</b> takes the max of each window; <b>avg pool</b> the average. Shrinks H×W.</li>
+<li><b>0 parameters</b>: nothing to learn.</li>
+<li>Same output formula as conv. In PyTorch, stride defaults to kernel size. <code>MaxPool2d(2, 2)</code> halves H and W: 30×30 → 15×15.</li>
+<li>Works <b>per channel</b> → number of channels unchanged.</li>
+<li><b>Global Average Pooling (GAP)</b>: average each whole channel into one number. H×W×C → <b>1×1×C</b>.</li>
+<li><code>AdaptiveMaxPool2d(k)</code> / <code>AdaptiveAvgPool2d(k)</code>: you choose the output size k×k, whatever the input. <code>(1)</code> → 1×1 = global pooling.</li>
+<li>GAP before the final Linear → far fewer params than flatten. 5×5×256 → GAP 256 → Linear(256, 10) = 2560 weights (+10), vs flatten 6400 → 64,000.</li>
+</ul>
+</div></details>
+
+<details class="part" id="flow"><summary>6 · Shape through a CNN</summary><div class="body">
+<p>Track (C, H, W) layer by layer. Example with a 1×28×28 input:</p>
+<table>
+<tr><th>Layer</th><th>Shape</th><th>Params</th></tr>
+<tr><td>input</td><td>1×28×28</td><td>0</td></tr>
+<tr><td>Conv2d(1, 6, 3, padding=1)</td><td>6×28×28 (same)</td><td>3·3·1·6 + 6 = 60</td></tr>
+<tr><td>MaxPool2d(2)</td><td>6×14×14</td><td>0</td></tr>
+<tr><td>Conv2d(6, 12, 3, padding=1)</td><td>12×14×14</td><td>3·3·6·12 + 12 = 660</td></tr>
+<tr><td>MaxPool2d(2)</td><td>12×7×7</td><td>0</td></tr>
+<tr><td>flatten</td><td>588</td><td>0</td></tr>
+<tr><td>Linear(588, 10)</td><td>10</td><td>5880 + 10 = 5890</td></tr>
+</table>
+<ul>
+<li>Flatten size = C × H × W of the last feature map.</li>
+<li>"Number of filters" in the network = sum of <code>out_channels</code> of all conv layers (6 + 12 = 18 here).</li>
+</ul>
+</div></details>
+
+<details class="part" id="rf"><summary>7 · Receptive field</summary><div class="body">
+<p>Receptive field = how big a patch of the <b>original input</b> one output neuron "sees".</p>
+<pre>start: r = 1, j = 1        (j = jump = product of strides so far)
+each layer (conv or pool):  r ← r + (K − 1)·j,   then  j ← j·S</pre>
+<ul>
+<li>Two 3×3 convs, stride 1: r = 1 → 3 → 5.</li>
+<li>Stacked 3×3 stride-1 convs: r = 2n + 1 for n layers.</li>
+<li>Conv 5×5 (s1) then pool 2×2 (s2): r = 1 → 5 → 5 + 1·1 = 6.</li>
+<li>Padding does not change the receptive field.</li>
+<li>Stacking small kernels = same receptive field as one big kernel, with fewer params and more non-linearity.</li>
+</ul>
+</div></details>
+
+<details class="part" id="traps"><summary>8 · Traps</summary><div class="body">
+<ul>
+<li>Forgetting the <code>+ C_out</code> bias (or adding it when the question says "excluding biases").</li>
+<li>Conv params don't change with image size.</li>
+<li>Pooling has 0 params and keeps the channel count.</li>
+<li>More filters → more channels, not bigger H×W.</li>
+<li>"Same" + stride → ⌈N/S⌉, not N.</li>
+<li>Padding in the formula is <b>2P</b> (both sides).</li>
+<li><code>Conv2d(in, out, k)</code>: argument order is in, out, kernel.</li>
+<li>GAP output is 1×1×C, not 1×1×1.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week2.html">← Week 2</a><a href="week5.html">Week 5 · Optimisation →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

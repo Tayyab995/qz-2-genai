@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 5 · Optimisation</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w5">← <b>W5 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html" class="cur"><b>Week 5 · Optimisation</b></a>
+<div class="sub">
+<a href="#batch">1 · Batches, epochs</a>
+<a href="#convex">2 · Convexity &amp; critical points</a>
+<a href="#gd">3 · Gradient descent &amp; lr</a>
+<a href="#mom">4 · Momentum &amp; Nesterov</a>
+<a href="#adapt">5 · Adagrad, RMSProp, Adam</a>
+<a href="#sched">6 · LR schedules</a>
+<a href="#traps">7 · Traps</a>
+</div>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 5 · Optimisation</h1>
+<pre>training = minimise the loss by repeating:  θ ← θ − η · gradient
+problems: lr too big/small → fix with momentum (smooth the direction)
+          one lr for every weight is bad → fix with Adagrad / RMSProp / Adam (lr per weight)
+          lr should change over time → schedules</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="batch"><summary>1 · Batches, epochs, iterations</summary><div class="body">
+<ul>
+<li><b>Epoch</b> = one pass over all N samples. <b>Iteration</b> = one weight update.</li>
+<li>Iterations per epoch = <b>⌈N / B⌉</b> (B = batch size, <code>batch_size</code> in <code>DataLoader</code>).</li>
+</ul>
+<table>
+<tr><th>Type</th><th>B</th><th>Updates per epoch</th></tr>
+<tr><td>Batch GD</td><td>N</td><td><b>1</b></td></tr>
+<tr><td>SGD</td><td>1</td><td><b>N</b></td></tr>
+<tr><td>Mini-batch</td><td>B</td><td>⌈N/B⌉</td></tr>
+</table>
+<ul>
+<li>N = 1000, B = 64 → ⌈15.6⌉ = <b>16</b> iterations (last batch is smaller).</li>
+<li>Mini-batch gradient is an <b>unbiased</b> estimate of the full gradient; its noise ∝ <b>1/√B</b> (4× batch → half the noise).</li>
+</ul>
+</div></details>
+
+<details class="part" id="convex"><summary>2 · Convexity &amp; critical points</summary><div class="body">
+<p><b>Problem:</b> will GD find the best answer, or get stuck? Depends on the shape of the loss.</p>
+<ul>
+<li><b>Convex:</b> the chord between any 2 points lies <b>above</b> the graph. Twice-differentiable f is convex ⇔ <b>f'' ≥ 0</b> (1-D) / <b>Hessian PSD</b> everywhere.</li>
+<li>Convex ⇒ every local min is global; every stationary point (∇f = 0) is a global min.</li>
+<li><b>Converse is FALSE:</b> "every local min is global" does <b>not</b> imply convex.</li>
+<li>Intersection of convex sets = convex. <b>Union need not be.</b> Sum of convex functions = convex.</li>
+<li>f sometimes above, sometimes below its chords → <b>neither</b> convex nor concave.</li>
+</ul>
+<table>
+<tr><th>Convex</th><th>Not convex</th></tr>
+<tr><td>x², eˣ, |x|, −log x, max(0,x), norms</td><td>sin x, x³, log x (concave)</td></tr>
+</table>
+<p><b>Classify a point where ∇f = 0</b> using the Hessian H:</p>
+<ul>
+<li>all eigenvalues &gt; 0 → <b>min</b> · all &lt; 0 → max · <b>mixed signs → saddle</b>.</li>
+<li>2-D shortcut: <b>det H &lt; 0 → saddle</b>.</li>
+<li>x³ at 0: stationary but <b>not</b> a min or max (counterexample to "stationary ⇒ min").</li>
+<li>In deep networks <b>saddle points</b> are the main obstacle, more than local minima.</li>
+</ul>
+</div></details>
+
+<details class="part" id="gd"><summary>3 · Gradient descent &amp; the learning rate</summary><div class="body">
+<pre>θ ← θ − η · ∇L</pre>
+<p>On a quadratic f = ½λx²  (λ = f''):  <b>x_new = (1 − ηλ) · x</b></p>
+<table>
+<tr><th>ηλ</th><th>What happens</th></tr>
+<tr><td>= 1</td><td>jumps to the minimum in one step</td></tr>
+<tr><td>&lt; 1</td><td>slides in smoothly</td></tr>
+<tr><td>1 to 2</td><td>oscillates around the min but still converges</td></tr>
+<tr><td>&gt; 2</td><td><b>diverges</b></td></tr>
+</table>
+<ul>
+<li><b>Stable iff η &lt; 2/λ</b> (many dimensions: <b>η &lt; 2/λmax</b>).</li>
+<li>f = 5x² → f'' = 10 → η &lt; <b>0.2</b>. For f = a·x², λ = 2a → diverges when η &gt; 1/a.</li>
+<li><b>Condition number κ = λmax / λmin.</b> Large κ = long narrow valley → zig-zag, slow.</li>
+<li><b>Newton:</b> θ ← θ − H⁻¹g. One step on a quadratic, but d² memory and it is attracted to saddles. Second-order (uses curvature); GD is first-order.</li>
+</ul>
+</div></details>
+
+<details class="part" id="mom"><summary>4 · Momentum &amp; Nesterov</summary><div class="body">
+<p><b>Problem:</b> in a narrow valley plain GD zig-zags across it and crawls along it. <b>Fix:</b> remember the previous direction.</p>
+<pre>v ← β·v − η·g          (β ≈ 0.9)
+θ ← θ + v</pre>
+<ul>
+<li>Zig-zag components flip sign and cancel; the consistent direction adds up.</li>
+<li><b>Terminal velocity</b> (constant gradient g): v → −ηg/(1−β). So the step is <b>1/(1−β) × the GD step</b>. β = 0.9 → <b>10×</b>; β = 0.8 → 5×.</li>
+<li>Momentum speeds things up <b>even at a constant lr</b> (no decay needed).</li>
+<li>Another slide form: <code>v ← βv + g, θ ← θ − ηv</code>. Same idea; follow the convention in the question.</li>
+<li>Hand-calc (GA5 style): write v₁, θ₁, v₂, θ₂… step by step and <b>keep every term</b>; v₀ = 0.</li>
+<li><b>Nesterov:</b> compute the gradient at the <b>look-ahead point θ + βv</b>, not at θ.</li>
+</ul>
+</div></details>
+
+<details class="part" id="adapt"><summary>5 · Adagrad, RMSProp, Adam</summary><div class="body">
+<p><b>Problem:</b> one lr for all weights is bad. Steep/frequent weights need small steps, flat/rare weights need big steps. <b>Fix:</b> divide the step by the weight's own gradient history.</p>
+<table>
+<tr><th>Method</th><th>Accumulator</th><th>Update</th><th>Key fact</th></tr>
+<tr><td><b>Adagrad</b></td><td>G ← G + g² <b>(sum, forever)</b></td><td>θ ← θ − η·g/√(G+ε)</td><td>effective lr <b>only shrinks</b> (can never increase). Sparse features accumulate little → keep a <b>larger</b> lr</td></tr>
+<tr><td><b>RMSProp</b></td><td>v ← ρv + (1−ρ)g² <b>(moving average, forgets)</b></td><td>θ ← θ − η·g/√(v+ε)</td><td>effective lr <b>can grow again</b> if gradients get small. Fixes Adagrad's dying lr</td></tr>
+<tr><td><b>Adam</b></td><td>m ← β₁m + (1−β₁)g<br>v ← β₂v + (1−β₂)g²</td><td>m̂ = m/(1−β₁ᵗ), v̂ = v/(1−β₂ᵗ)<br>θ ← θ − η·m̂/(√v̂ + ε)</td><td>momentum + RMSProp + <b>bias correction</b>. Defaults 0.9, 0.999, 1e-8</td></tr>
+<tr><td><b>AdamW</b></td><td>Adam</td><td>weight decay −ηλθ applied <b>separately</b></td><td>use instead of Adam + L2 (Adam rescales the L2 term)</td></tr>
+</table>
+<ul>
+<li>Adagrad, η = 1, gradients 3 then 4: step at t = 2 = 4/√(9+16) = <b>0.8</b>.</li>
+<li>Adagrad's infinite sum → moving average is <b>exactly</b> the step from Adagrad to RMSProp. TRUE.</li>
+<li>RMSProp's accumulator does <b>not</b> converge to the total sum of g². It is a moving average.</li>
+<li><b>Bias correction:</b> m, v start at 0 so early values are too small; dividing by (1−βᵗ) fixes it. At t = 1: m̂ = g, v̂ = g² → first step ≈ <b>η·sign(g)</b>, size η whatever |g| is.</li>
+<li>Adam by hand: compute m, v → then m̂, v̂ → then the step.</li>
+</ul>
+</div></details>
+
+<details class="part" id="sched"><summary>6 · Learning-rate schedules</summary><div class="body">
+<ul>
+<li>Change η over <b>time</b>: <b>step decay</b>, <b>exponential decay</b>, <b>cosine decay</b>, <b>warm-up</b> (ramp lr up first; standard for Transformers).</li>
+<li><code>ReduceLROnPlateau</code>: cut lr when the monitored loss hasn't improved for <b>patience</b> epochs.</li>
+<li>A schedule does <b>not</b> add memory of past gradients. Momentum does.</li>
+<li>Schedules and momentum/Adam <b>can be combined</b>.</li>
+<li>Momentum/accelerated methods do <b>not need</b> a decaying lr to help.</li>
+</ul>
+</div></details>
+
+<details class="part" id="traps"><summary>7 · Traps</summary><div class="body">
+<ul>
+<li>Iterations per epoch = <b>⌈N/B⌉</b>; batch GD = 1, SGD = N.</li>
+<li>"Every local min is global" ⇏ convex. Union of convex sets ⇏ convex.</li>
+<li>Stable GD: <b>η &lt; 2/λ</b>, λ = f''. f = a·x² → λ = 2a.</li>
+<li>Terminal velocity ratio = <b>1/(1−β)</b>.</li>
+<li>Adagrad: effective lr <b>only shrinks</b>. RMSProp: <b>can increase</b>, accumulator is a moving average, not a total sum.</li>
+<li>Adam = momentum + RMSProp + bias correction. First step ≈ η·sign(g).</li>
+<li>LR schedule ≠ memory of gradients. Momentum works at constant lr. They combine.</li>
+<li>Mixed-sign Hessian eigenvalues (det &lt; 0 in 2-D) = saddle.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week3.html">← Week 3</a><a href="week6.html">Week 6 · GANs →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

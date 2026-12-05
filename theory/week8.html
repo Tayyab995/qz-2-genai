@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 8 · Seq2Seq, Decoding, BLEU &amp; GRU</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w8">← <b>W8 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html" class="cur"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+<div class="sub">
+<a href="#why">1 · Why encoder–decoder</a>
+<a href="#encdec">2 · Encoder–decoder</a>
+<a href="#tf">3 · Teacher forcing</a>
+<a href="#decode">4 · Greedy &amp; beam search</a>
+<a href="#bleu">5 · BLEU</a>
+<a href="#gru">6 · GRU</a>
+<a href="#traps">7 · Traps</a>
+</div>
+</nav><main>
+<h1>Week 8 · Seq2Seq, Decoding, BLEU &amp; GRU</h1>
+<pre>English sentence → [encoder RNN] → context (final memory) → [decoder RNN] → Hindi sentence, word by word
+training: feed the true previous word (teacher forcing) · inference: feed its own word, pick by greedy / beam
+score the output: BLEU · cheaper LSTM: GRU (3 blocks instead of 4)</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="why"><summary>1 · Why encoder–decoder</summary><div class="body">
+<ul>
+<li><b>Problem:</b> Week 7's RNN gives one output per input word. In translation the input and output have <b>different lengths</b> (and word order): "I am going home" (4 words) → "मैं घर जा रहा हूँ" (5 words), and the word order changes.</li>
+<li><b>Fix:</b> two RNNs. One <b>reads</b> the whole input, the other <b>writes</b> the output, as long as it needs. Also called <b>seq2seq</b>.</li>
+</ul>
+</div></details>
+
+<details class="part" id="encdec"><summary>2 · Encoder–decoder</summary><div class="body">
+<pre>encoder: reads all input words → final memory h = <b>context vector</b>
+decoder: starts from the context → writes word 1 → feeds it back → word 2 → … → &lt;end&gt;</pre>
+<ul>
+<li>Encoder and decoder are <b>separate networks with their own weights</b> (no weight sharing).</li>
+<li>They <b>can have different sizes</b> (hidden size, layers). If the sizes differ, a Linear layer maps the context to the decoder's size.</li>
+<li>Trained <b>jointly, end-to-end</b>: the decoder's loss backprops into the encoder too. Not "train encoder first, then decoder".</li>
+<li>Padding tokens are <b>masked out of the loss</b> (<code>ignore_index</code>): they get no gradient.</li>
+</ul>
+</div></details>
+
+<details class="part" id="tf"><summary>3 · Teacher forcing</summary><div class="body">
+<p>What does the decoder get as input at the next step?</p>
+<table>
+<tr><th>Name</th><th>Next input</th><th>Code</th></tr>
+<tr><td><b>Teacher forcing</b></td><td>the <b>true</b> previous word (ground truth)</td><td><code>input = trg[t]</code></td></tr>
+<tr><td><b>Student forcing</b> (free running)</td><td>the model's <b>own</b> prediction</td><td><code>input = output.argmax(1)</code></td></tr>
+<tr><td><b>Mixture</b> (teacher-forcing ratio)</td><td>coin flip each step</td><td><code>trg[t] if random.random() &lt; 0.5 else top1</code></td></tr>
+</table>
+<ul>
+<li><b>Training:</b> teacher forcing → stable, fast learning (one early mistake doesn't ruin the rest).</li>
+<li><b>Inference:</b> there is no ground truth, so the decoder <b>always</b> feeds its own predictions. Teacher forcing can't be used at inference.</li>
+<li>Mismatch between the two = <b>exposure bias</b>. The ratio (mixture) reduces it.</li>
+</ul>
+</div></details>
+
+<details class="part" id="decode"><summary>4 · Greedy &amp; beam search</summary><div class="body">
+<p>At inference, each step gives V probabilities. Which word do we pick?</p>
+<ul>
+<li><b>Greedy:</b> take the single highest-probability word each step. Fast, can miss a better sentence.</li>
+<li><b>Beam search (width k):</b> keep the <b>top k partial sentences</b> at each step.
+<ol>
+<li>Extend every kept sentence with every next word.</li>
+<li>Score = <b>product</b> of probabilities so far.</li>
+<li>Keep the top k across <b>all</b> candidates (not k per branch).</li>
+</ol></li>
+</ul>
+<pre>k = 2.  Step 1: A 0.5, The 0.4, It 0.1        → keep A, The
+Step 2: A dog 0.5×0.6 = 0.30   A cat 0.5×0.3 = 0.15
+        The dog 0.4×0.5 = 0.20 The cat 0.4×0.4 = 0.16  → keep "A dog", "The dog"</pre>
+<ul>
+<li><b>k = 1 → greedy.</b> Bigger k → explores more, costs more.</li>
+<li>Beam search is <b>not guaranteed</b> to find the best sentence (it still throws options away).</li>
+</ul>
+</div></details>
+
+<details class="part" id="bleu"><summary>5 · BLEU</summary><div class="body">
+<p>Scores a generated sentence (candidate) against a correct one (reference). 0 to 1, higher is better.</p>
+<pre>BLEU-1 = BP × p₁
+
+p₁ = clipped matching words / candidate length
+BP = 1                 if c &gt; r
+     e^(1 − r/c)       if c ≤ r        (c = candidate length, r = reference length)</pre>
+<ul>
+<li><b>Clipping:</b> a word counts at most as many times as it appears in the reference. Stops "the the the the" from scoring 1.</li>
+<li><b>Brevity penalty (BP):</b> punishes candidates that are too short. If c = r → BP = e⁰ = 1.</li>
+</ul>
+<table>
+<tr><th>Reference</th><th>Candidate</th><th>p₁</th><th>BP</th><th>BLEU-1</th></tr>
+<tr><td>the cat is on the mat</td><td>the the the cat</td><td>(2 + 1)/4 = 0.75</td><td>—</td><td>p₁ = 0.75</td></tr>
+<tr><td>machine learning is very fun</td><td>machine learning is fun fun</td><td>4/5 = 0.8</td><td>c = r → 1</td><td><b>0.8</b></td></tr>
+<tr><td>machine learning is very fun</td><td>machine learning is fun</td><td>4/4 = 1</td><td>e^(1 − 5/4) = 0.779</td><td><b>0.779</b></td></tr>
+</table>
+</div></details>
+
+<details class="part" id="gru"><summary>6 · GRU</summary><div class="body">
+<ul>
+<li>A lighter LSTM: <b>no separate cell state</b>, just one memory h. <b>3 blocks</b>: reset gate, update gate, candidate.</li>
+<li>Update gate z decides how much to replace: <code>h = (1 − z) ⊙ old h + z ⊙ candidate</code>.</li>
+</ul>
+<pre>params = 3 × (m·d + m·m + bias)        bias: text → m · PyTorch nn.GRU → 2m</pre>
+<ul>
+<li><code>nn.GRU(20, 32)</code>: 3 × (32·20 + 32·32 + 64) = 3 × 1728 = <b>5184</b> (with 1 bias: 4992 = the trap option).</li>
+<li>Shapes are the <b>same as nn.RNN</b>: <code>out, h = gru(x)</code>, h = (layers, batch, hidden). (LSTM returns <code>out, (h, c)</code>.)</li>
+<li>x (4, 32, 20), hidden 32, batch_first → h = <b>(1, 4, 32)</b>.</li>
+</ul>
+<table>
+<tr><th>Model</th><th>Blocks</th><th>Params (same d, m)</th></tr>
+<tr><td>RNN</td><td>1</td><td>1 × bracket</td></tr>
+<tr><td>GRU</td><td>3</td><td>3 × bracket</td></tr>
+<tr><td>LSTM</td><td>4</td><td>4 × bracket</td></tr>
+<tr><td>any, <code>bidirectional=True</code></td><td colspan="2">× 2 (a second copy reads backwards)</td></tr>
+</table>
+<p>RNN = 1600 → bi-GRU = 1600 × 3 × 2 = <b>9600</b>, bi-LSTM = 1600 × 4 × 2 = <b>12,800</b>.</p>
+</div></details>
+
+<details class="part" id="traps"><summary>7 · Traps</summary><div class="body">
+<ul>
+<li>Encoder and decoder: <b>separate weights</b>, sizes <b>may differ</b>, trained <b>jointly</b>.</li>
+<li>Teacher forcing = feed the <b>true</b> word, training only. Feeding its own prediction = student forcing.</li>
+<li>Padding is <b>masked</b> in the loss, not trained on.</li>
+<li>Beam: score by <b>product</b>, keep top k <b>across all</b> candidates. k = 1 = greedy. Not guaranteed optimal.</li>
+<li>BLEU: <b>clip</b> word counts; apply BP only when c ≤ r.</li>
+<li>GRU = 3×, LSTM = 4×, bidirectional = ×2. PyTorch code → 2 biases per block.</li>
+<li>h ignores batch_first; its last number is hidden_size, not input_size.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week7.html">← Week 7</a><a href="../index.html#w8">W8 PYQs →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

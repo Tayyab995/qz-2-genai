@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 7 · RNN, LSTM &amp; Language Models</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w7">← <b>W7 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html" class="cur"><b>Week 7 · RNN &amp; LSTM</b></a>
+<div class="sub">
+<a href="#why">1 · Why RNN</a>
+<a href="#embed">2 · Words → numbers</a>
+<a href="#lm">3 · Language model</a>
+<a href="#ppl">4 · Perplexity</a>
+<a href="#rnn">5 · RNN cell &amp; params</a>
+<a href="#shapes">6 · nn.RNN shapes</a>
+<a href="#pad">7 · Padding &amp; context length</a>
+<a href="#bptt">8 · BPTT &amp; vanishing gradients</a>
+<a href="#lstm">9 · LSTM</a>
+<a href="#traps">10 · Traps</a>
+</div>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 7 · RNN, LSTM &amp; Language Models</h1>
+<pre>words → token ids → embeddings → RNN/LSTM (same weights every step, h carries memory)
+      → Linear → next-word probabilities → cross-entropy loss → perplexity = e^loss</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="why"><summary>1 · Why RNN</summary><div class="body">
+<ul>
+<li>A sentence is a <b>sequence</b>: order matters, and the length varies.</li>
+<li>A Week 1 network takes a fixed-size input and has no memory of earlier words.</li>
+<li>RNN: read one word per <b>time step</b>, keep a <b>hidden state h</b> (memory), and use the <b>same weights</b> at every step (like a CNN reuses one filter at every position).</li>
+</ul>
+</div></details>
+
+<details class="part" id="embed"><summary>2 · Words → numbers</summary><div class="body">
+<ul>
+<li><b>Tokenize</b>: split text into tokens (here: on spaces). Each token gets an id from the vocabulary (size V).</li>
+<li><b>One-hot</b>: vector of length V, a single 1. Sparse, no similarity: two different words have dot product <b>0</b> and distance <b>√2</b>.</li>
+<li><b>Embedding</b> (<code>nn.Embedding(V, d)</code>): a learnable lookup table, one dense row of size d per word. Similar words end up close.</li>
+<li>Embedding params = <b>V × d</b>, no bias. V=200, d=5 → 1000.</li>
+</ul>
+</div></details>
+
+<details class="part" id="lm"><summary>3 · Language model</summary><div class="body">
+<p>A language model gives the probability of the next word given the words before it.</p>
+<pre>P(w1 … wN) = P(w1) · P(w2 | w1) · P(w3 | w1 w2) · …     (chain rule)</pre>
+<ul>
+<li><b>n-gram</b> (Markov assumption): look only at the last n−1 words. Bigram: <code>P(is | science)</code>. Trigram: <code>P(Xt | Xt−1, Xt−2)</code>. Never a future word.</li>
+<li><b>Count-based</b> (no smoothing): <code>P(w | context) = count(context w) / count(context)</code>. Unseen context → 0.</li>
+<li>Example: P("a great sunny morning") = P(a)·P(great|a)·P(sunny|a great)·P(morning|a great sunny) = 3/38 · 2/3 · 1 · 1/2 ≈ 0.026.</li>
+<li>Each generation step outputs a full distribution over the vocab → <b>V probabilities per step</b>. 5 words generated, V=20 → 100.</li>
+<li><b>Next-token training pairs</b>: target = input shifted by one.
+<pre>tokens = [10, 25, 7, 19, 4]
+x = tokens[:-1]   # [10, 25, 7, 19]
+y = tokens[1:]    # [25, 7, 19, 4]</pre></li>
+</ul>
+</div></details>
+
+<details class="part" id="ppl"><summary>4 · Perplexity</summary><div class="body">
+<pre>PPL = P(w1 … wN)^(−1/N)  =  e^(average cross-entropy)</pre>
+<ul>
+<li><code>nn.CrossEntropyLoss</code> uses natural log → PPL = <b>e^loss</b>. Loss 2.15 → e^2.15 ≈ 8.58.</li>
+<li><b>Lower is better.</b> Lower loss ↔ lower PPL (e^x always increases).</li>
+<li>Minimum PPL = <b>1</b>, when P = 1 (perfect model). P → 0 → PPL → ∞.</li>
+<li>Uniform guessing over V words → PPL = V. Read PPL as "choosing between ~PPL words".</li>
+</ul>
+</div></details>
+
+<details class="part" id="rnn"><summary>5 · RNN cell &amp; params</summary><div class="body">
+<pre>h_t = tanh(W_xh · x_t + W_hh · h_(t−1) + b)
+y_t = W_hy · h_t + b_y</pre>
+<ul>
+<li>h_t depends on the current input x_t <b>and</b> the previous hidden state h_(t−1).</li>
+<li>d = input size, h = hidden size, o = output size.</li>
+</ul>
+<table>
+<tr><th>Piece</th><th>Params</th></tr>
+<tr><td>W_xh (input → hidden)</td><td>h · d</td></tr>
+<tr><td>W_hh (hidden → hidden)</td><td>h · h</td></tr>
+<tr><td>bias</td><td>h  (PyTorch: <b>2h</b>, it has b_ih and b_hh)</td></tr>
+<tr><td>output layer (if asked)</td><td>o · h + o</td></tr>
+</table>
+<ul>
+<li>Example: d=6, h=4, o=5 → 24 + 16 + 4 + 20 + 5 = <b>69</b>.</li>
+<li><b>Sequence length does not change params</b> (weights are shared across steps).</li>
+<li><b>Stacked</b> (num_layers): layer 1 input = d, layers 2+ input = <b>h</b>. <code>nn.RNN(12, 32, num_layers=3, bias=False)</code> → (32·12 + 32·32) + 2·(32·32 + 32·32) = 1408 + 4096 = <b>5504</b>.</li>
+<li><code>nn.Dropout</code> has <b>0 params</b> → adding it changes the param count by 0%.</li>
+</ul>
+</div></details>
+
+<details class="part" id="shapes"><summary>6 · nn.RNN shapes</summary><div class="body">
+<pre>rnn = nn.RNN(input_size, hidden_size, num_layers=1, batch_first=False)
+out, h_n = rnn(x)</pre>
+<table>
+<tr><th>Tensor</th><th>batch_first=False (default)</th><th>batch_first=True</th></tr>
+<tr><td>input x</td><td>(seq, batch, input_size)</td><td>(batch, seq, input_size)</td></tr>
+<tr><td>out</td><td>(seq, batch, hidden)</td><td>(batch, seq, hidden)</td></tr>
+<tr><td>h_n</td><td colspan="2">(num_layers, batch, hidden): <b>batch_first never changes it</b></td></tr>
+</table>
+<ul>
+<li><b>out</b> = top layer's h at <b>every</b> time step. <b>h_n</b> = <b>last</b> time step of <b>every</b> layer.</li>
+<li>Example: <code>nn.RNN(8, 16, num_layers=2, batch_first=True)</code>, x (32, 10, 8) → out (32, 10, 16), h_n (2, 32, 16).</li>
+<li>hidden_size never appears in the input shape; num_layers never appears in out.</li>
+</ul>
+</div></details>
+
+<details class="part" id="pad"><summary>7 · Padding &amp; context length</summary><div class="body">
+<ul>
+<li>A batch is one rectangular tensor, so sequences of different lengths must be <b>padded</b> to the same length.</li>
+<li>Batch size 1 → no padding needed.</li>
+<li>Context length T to cover every sentence without cutting = <b>length of the longest one</b>. ("Hi How are you", "Today is a warm day", "Great work boss" → T = 5.)</li>
+</ul>
+</div></details>
+
+<details class="part" id="bptt"><summary>8 · BPTT &amp; vanishing gradients</summary><div class="body">
+<ul>
+<li><b>BPTT</b> (backprop through time): unroll the RNN over T steps, then backprop through all of them.</li>
+<li>The gradient gets multiplied by roughly <code>(tanh' · W_hh)</code> once per step → per-step factor ≈ <b>tanh' × |λ_max|</b> (λ = largest eigenvalue of W_hh).</li>
+<li>Factor &lt; 1 → <b>vanishing</b> (early words forgotten). Factor &gt; 1 → <b>exploding</b>.</li>
+<li>Example, tanh' ≈ 0.4: λ=3.2 → 1.28 → explodes. λ=0.95 → 0.38 → <b>vanishes</b> (λ near 1 is a trap: multiply by tanh' first).</li>
+<li><b>Truncated BPTT</b> (window τ): the hidden state is still carried forward through the whole sequence; only the <b>backward pass</b> stops after τ steps. Saves memory, does not fix vanishing gradients.</li>
+<li>Exploding fix: gradient clipping. Vanishing fix: LSTM / GRU.</li>
+</ul>
+</div></details>
+
+<details class="part" id="lstm"><summary>9 · LSTM</summary><div class="body">
+<p>Every gate and the candidate read the same input <code>[h_(t−1), x_t]</code>.</p>
+<pre>f_t = σ(W_f·[h_(t−1), x_t] + b_f)      forget gate     (0, 1)
+i_t = σ(W_i·[h_(t−1), x_t] + b_i)      input gate      (0, 1)
+o_t = σ(W_o·[h_(t−1), x_t] + b_o)      output gate     (0, 1)
+c̃_t = tanh(W_c·[h_(t−1), x_t] + b_c)   candidate       (−1, 1)
+
+c_t = f_t ⊙ c_(t−1) + i_t ⊙ c̃_t        ⊙ = element-wise multiply
+h_t = o_t ⊙ tanh(c_t)</pre>
+<ul>
+<li><b>Gates use sigmoid</b>: a fraction in (0, 1) that scales information (0 = block, 1 = pass). <b>Candidate uses tanh</b>: zero-centred, can push up or down.</li>
+<li><b>c_t = long-term memory</b> (updated by addition, so gradients survive). <b>h_t = short-term memory</b> (recomputed each step, it's the output).</li>
+<li>Valid values check: every f, i entry strictly in (0, 1); every c̃ entry in (−1, 1).</li>
+</ul>
+<pre>LSTM params = 4 × (h·d + h·h + h)  =  4·h·(h + d + 1)      (PyTorch nn.LSTM: 4·(h·d + h·h + 2h))</pre>
+<ul><li>d=100, h=128 → 4 · 128 · 229 = <b>117,248</b>.</li></ul>
+</div></details>
+
+<details class="part" id="traps"><summary>10 · Traps</summary><div class="body">
+<ul>
+<li>Params don't depend on sequence length or batch size.</li>
+<li>Stacked layer 2+ input size is <b>h</b>, not d.</li>
+<li>One bias (textbook) vs two biases (PyTorch <code>nn.RNN</code>/<code>nn.LSTM</code>): read the question. <code>bias=False</code> → none.</li>
+<li>h_n ignores batch_first: always (num_layers, batch, hidden).</li>
+<li>Default batch_first is <b>False</b> → input is (seq, batch, features).</li>
+<li>PPL: lower is better, minimum 1, = e^CE (natural log).</li>
+<li>One-hot distance is √2, not 1. Dot product 0.</li>
+<li>Gates: sigmoid (0, 1). Candidate and h: tanh (−1, 1). LSTM uses ⊙, not matrix multiply.</li>
+<li>Truncated BPTT cuts only the backward pass.</li>
+<li>Dropout has 0 params.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week6.html">← Week 6</a><a href="../index.html#w7">W7 PYQs →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

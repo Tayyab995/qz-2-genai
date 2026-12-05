@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 1 · The Neuron</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w1">← <b>W1 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html" class="cur"><b>Week 1 · The Neuron</b></a>
+<div class="sub">
+<a href="#mp">1 · MP neuron</a>
+<a href="#perceptron">2 · Perceptron &amp; separability</a>
+<a href="#act">3 · Activations</a>
+<a href="#mlp">4 · Network &amp; params</a>
+<a href="#uat">5 · UAT</a>
+<a href="#loss">6 · Losses</a>
+<a href="#grad">7 · Gradient &amp; update</a>
+<a href="#lab">8 · Gradient lab</a>
+<a href="#traps">9 · Traps</a>
+</div>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 1 · The Neuron</h1>
+<pre>forward:  z = w·x + b,  ŷ = f(z)   →   loss L(ŷ, y)   →   gradient ∂L/∂w   →   w ← w − η·∂L/∂w</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="mp"><summary>1 · MP neuron</summary><div class="body">
+<ul>
+<li>Inputs 0/1. All weights +1. Output <code>1 if x₁+…+xₙ ≥ θ</code>, else 0. θ set by hand, no learning.</li>
+<li>Any inhibitory input = 1 → output 0.</li>
+<li>OR: θ = 1. AND: θ = n.</li>
+<li><b>Monotone:</b> more 1s → bigger sum → output can't drop from 1 to 0. If a table needs that, <b>no θ works</b>.</li>
+</ul>
+</div></details>
+
+<details class="part" id="perceptron"><summary>2 · Perceptron &amp; separability</summary><div class="body">
+<ul>
+<li>Output <code>1 if w·x + b ≥ 0</code>. Real inputs, learned w and b.</li>
+<li>Boundary <code>w·x + b = 0</code> is <b>one line</b> (hyperplane).</li>
+<li>Learning rule: <code>w ← w + η(y − ŷ)x</code>. Converges only if data is linearly separable.</li>
+<li><b>Sandwich test:</b> along any straight direction, <code>w·x + b</code> changes linearly, so the label switches <b>at most once</b>. Pattern A, B, A → not separable.</li>
+<li><b>XOR</b> is not separable → needs a hidden layer. <code>XOR = AND(OR, NAND)</code>.</li>
+<li>"One neuron = one line" holds for <b>monotone</b> activations only. Non-monotone (e.g. <code>z²</code>) gives a band → a single neuron <i>can</i> do XOR.</li>
+</ul>
+</div></details>
+
+<details class="part" id="act"><summary>3 · Activations</summary><div class="body">
+<table>
+<tr><th></th><th>Range</th><th>f(0)</th><th>f′</th><th>max f′</th><th>Zero-centred</th></tr>
+<tr><td>Sigmoid</td><td>(0, 1)</td><td>0.5</td><td>σ(1−σ)</td><td>0.25</td><td>No</td></tr>
+<tr><td>tanh</td><td>(−1, 1)</td><td>0</td><td>1 − tanh²</td><td>1</td><td>Yes</td></tr>
+<tr><td>ReLU</td><td>[0, ∞)</td><td>0</td><td>1 if z&gt;0 else 0</td><td>1</td><td>No</td></tr>
+<tr><td>Linear</td><td>ℝ</td><td>0</td><td>1</td><td>1</td><td>Yes</td></tr>
+</table>
+<ul>
+<li>No activation → stacked layers collapse into one linear layer.</li>
+<li>All of sigmoid, tanh, ReLU are <b>non-linear</b> and have derivatives <b>≥ 0</b>.</li>
+<li>Sigmoid → vanishing gradient (≤ 0.25 per layer, so ≤ 0.25ⁿ over n layers). ReLU → dead neurons (z &lt; 0 forever).</li>
+<li><code>tanh(x) = 2σ(2x) − 1</code></li>
+<li>Output layer: sigmoid (binary), softmax (multi-class), linear (regression).</li>
+</ul>
+</div></details>
+
+<details class="part" id="mlp"><summary>4 · Network &amp; params</summary><div class="body">
+<ul>
+<li>Layer n → m: <code>params = n·m + m</code>. Sum over layers. Activations have 0 params.</li>
+<li><code>nn.Linear(in, out)</code>: weight shape <code>(out, in)</code>, bias <code>(out,)</code>.</li>
+<li>Diagram → equation: each neuron = f(Σ weight·source + b). A <b>skip</b> connection adds a term to the later neuron's z, outside the skipped neuron's f.</li>
+<li>Weight sign: positive = "fires when this input is big", negative = "suppressed by it".</li>
+<li><code>W = 0</code> or <code>X = 0</code> → z = 0 → output f(0): sigmoid 0.5, ReLU/tanh/linear 0.</li>
+<li>No-bias ReLU net: once a layer outputs all zeros, every later layer is zero → output = f(0).</li>
+</ul>
+</div></details>
+
+<details class="part" id="uat"><summary>5 · UAT</summary><div class="body">
+<ul>
+<li>One hidden layer + enough neurons + non-linear activation → can approximate any continuous function (on a bounded region) to any accuracy.</li>
+<li>Guarantees <b>existence only</b>. Not: that GD finds it, a bound on neurons, a bound on data, generalisation.</li>
+</ul>
+</div></details>
+
+<details class="part" id="loss"><summary>6 · Losses</summary><div class="body">
+<table>
+<tr><th>Loss</th><th>Formula (e = ŷ − y)</th><th>∂L/∂ŷ</th><th>Use</th></tr>
+<tr><td>MSE</td><td>e² (or ½e²)</td><td>2e (or e)</td><td>Regression</td></tr>
+<tr><td>SSE</td><td>Σe²</td><td>2e</td><td>Regression</td></tr>
+<tr><td>MAE</td><td>|e|</td><td>±1</td><td>Outliers</td></tr>
+<tr><td>Huber</td><td>½e² if |e| ≤ δ, else δ(|e| − ½δ)</td><td>e, capped at ±δ</td><td>Outliers + smooth</td></tr>
+<tr><td>BCE</td><td>−[y ln ŷ + (1−y) ln(1−ŷ)]</td><td>(ŷ−y)/(ŷ(1−ŷ))</td><td>Binary (sigmoid)</td></tr>
+</table>
+<ul>
+<li>Huber: quadratic for small errors, linear for large → outliers get a bounded gradient (not ignored).</li>
+</ul>
+</div></details>
+
+<details class="part" id="grad"><summary>7 · Gradient &amp; update</summary><div class="body">
+<ul>
+<li>Chain rule: <code>∂L/∂w = ∂L/∂ŷ · f′(z) · x</code>. Call <code>δ = ∂L/∂ŷ · f′(z)</code>.</li>
+<li>Weight gradient = δ × input on that weight. Bias gradient = δ.</li>
+<li>Hidden neuron: <code>δ_h = (Σ δ_next · w) · f′(z_h)</code>. Through ReLU: passes if z&gt;0, blocked if z&lt;0.</li>
+<li>Two paths to x: add them. <code>dz/dx = ∂z/∂x + ∂z/∂y · dy/dx</code> (or substitute first).</li>
+</ul>
+<table>
+<tr><th>Combo</th><th>δ</th></tr>
+<tr><td>sigmoid + BCE</td><td>ŷ − y</td></tr>
+<tr><td>linear + ½MSE</td><td>ŷ − y</td></tr>
+<tr><td>sigmoid + ½MSE</td><td>(ŷ − y)·ŷ(1−ŷ) → at most ¼ of BCE's δ</td></tr>
+</table>
+<ul>
+<li>Update: <code>w ← w − η·∂L/∂w</code>. Negative gradient → w goes up.</li>
+<li>Sign check: x &gt; 0 and ŷ &lt; y → gradient must be negative.</li>
+</ul>
+</div></details>
+
+<details class="part" id="lab"><summary>8 · Gradient lab</summary><div class="body">
+<p>Check your hand answers here.</p>
+<div class="lab">
+<div class="inputs">
+<label>x₁<input id="x1" type="number" step="any" value="2"></label>
+<label>x₂<input id="x2" type="number" step="any" value="1"></label>
+<label>w₁<input id="w1" type="number" step="any" value="0.3"></label>
+<label>w₂<input id="w2" type="number" step="any" value="-0.4"></label>
+<label>b<input id="b" type="number" step="any" value="0.1"></label>
+<label>target y<input id="y" type="number" step="any" value="1"></label>
+<label>η<input id="eta" type="number" step="any" value="0.5"></label>
+<label>activation<select id="act"><option value="sigmoid">sigmoid</option><option value="tanh">tanh</option><option value="relu">ReLU</option><option value="linear">linear</option></select></label>
+<label>loss<select id="loss"><option value="bce">BCE</option><option value="half">½(ŷ−y)²</option><option value="mse">(ŷ−y)²</option></select></label>
+</div>
+<ol id="labout"></ol>
+<div class="note" id="labnote"></div>
+</div>
+</div></details>
+
+<details class="part" id="traps"><summary>9 · Traps</summary><div class="body">
+<ul>
+<li>Sigmoid never outputs 0. σ(0) = 0.5.</li>
+<li>ReLU is non-linear.</li>
+<li>MSE with or without ½ → gradient differs by 2×.</li>
+<li><code>w − η(−g) = w + ηg</code>.</li>
+<li>Param count: don't forget <code>+ m</code> biases (unless <code>bias=False</code>).</li>
+<li>UAT ≠ trainable.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="../index.html#w1">← W1 PYQs</a><a href="week2.html">Week 2 · PyTorch →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

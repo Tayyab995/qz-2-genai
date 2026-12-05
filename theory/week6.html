@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 6 · GANs</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w6">← <b>W6 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html"><b>Week 2 · PyTorch</b></a>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html" class="cur"><b>Week 6 · GANs</b></a>
+<div class="sub">
+<a href="#why">1 · Why generative models</a>
+<a href="#game">2 · The GAN game</a>
+<a href="#loss">3 · Losses in practice</a>
+<a href="#loop">4 · Training loop &amp; code bugs</a>
+<a href="#act">5 · Output activations</a>
+<a href="#arch">6 · Architectures</a>
+<a href="#fail">7 · Failure modes</a>
+<a href="#traps">8 · Traps</a>
+</div>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 6 · GANs</h1>
+<pre>random noise z → [Generator G] → fake image ─┐
+                         real image ──────────┴→ [Discriminator D] → P(real), a number in (0,1)
+D learns to tell real from fake · G learns to fool D · they take turns
+perfect end: fakes look real → D can only guess → D = 0.5 for everything</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="why"><summary>1 · Why generative models</summary><div class="body">
+<ul>
+<li><b>Problem:</b> everything so far (neuron, CNN, RNN) <b>labels</b> data: image → "cat". It can't <b>create</b> a new cat image.</li>
+<li><b>Fix:</b> a <b>generative</b> model learns what the data looks like, so it can <b>sample</b> new data.</li>
+</ul>
+<table>
+<tr><th></th><th>Discriminative</th><th>Generative</th></tr>
+<tr><td>Learns</td><td>P(y | x): the label given the input</td><td>P(x) or P(x, y): the data itself</td></tr>
+<tr><td>Can</td><td>classify</td><td>sample new data (and classify via Bayes)</td></tr>
+<tr><td>Example</td><td>CNN classifier</td><td>GAN, VAE</td></tr>
+</table>
+<ul>
+<li><b>GAN = implicit density model:</b> it can <b>sample</b>, but it can't tell you the probability P(x) of an image.</li>
+<li><b>G's input = a random noise vector z from a latent space</b>, usually Gaussian, z ~ N(0, I), size ≈ 100.</li>
+<li><b>Latent space</b> = that small space of z's. Real images live on a low-dimensional "surface" inside pixel space; G learns to map z onto it. Interpolate in z, not in pixels.</li>
+</ul>
+</div></details>
+
+<details class="part" id="game"><summary>2 · The GAN game</summary><div class="body">
+<ul>
+<li><b>G (generator):</b> noise z → fake image G(z). Wants D to say "real".</li>
+<li><b>D (discriminator):</b> image → probability it is real. Wants D(real) → 1, D(fake) → 0.</li>
+</ul>
+<pre>min_G max_D  V = E[log D(x)] + E[log(1 − D(G(z)))]
+                 real part        fake part</pre>
+<ul>
+<li>D <b>maximises</b> V (gets both parts right). G <b>minimises</b> V (makes D(G(z)) large, so log(1 − D(G(z))) is very negative).</li>
+<li><b>Best D for a fixed G:</b> <code>D*(x) = p_data(x) / (p_data(x) + p_g(x))</code>.
+<br>p_data = 0.6, p_g = 0.2 → D* = 0.6/0.8 = <b>0.75</b>.</li>
+<li><b>Equilibrium:</b> G is perfect → p_g = p_data → <b>D* = 0.5 everywhere</b>. So the most desirable output is <b>D(real) = 0.5, D(fake) = 0.5</b>.</li>
+<li>Value there: log 0.5 + log 0.5 = −log 4 ≈ <b>−1.386</b> (D's BCE loss = 1.386).</li>
+<li>With the best D, G is minimising the <b>JS divergence</b> between p_g and p_data. JS goes flat (= log 2) when the two don't overlap → no gradient for G. WGAN fixes this.</li>
+</ul>
+</div></details>
+
+<details class="part" id="loss"><summary>3 · Losses in practice (BCE)</summary><div class="body">
+<p>BCE(p, 1) = −log p · BCE(p, 0) = −log(1 − p).</p>
+<table>
+<tr><th>Who</th><th>Loss</th><th>In code</th></tr>
+<tr><td><b>D</b></td><td>−log D(x) − log(1 − D(G(z)))</td><td><code>bce(D(real), ones) + bce(D(fake), zeros)</code></td></tr>
+<tr><td>G, original (saturating)</td><td>minimise log(1 − D(G(z)))</td><td>not used</td></tr>
+<tr><td><b>G, non-saturating</b> (used)</td><td>minimise −log D(G(z))</td><td><code>bce(D(fake), ones)</code>: fakes labelled <b>real</b></td></tr>
+</table>
+<ul>
+<li><b>Why non-saturating?</b> Early on D easily spots fakes: D(G(z)) ≈ 0.1.
+<br>Saturating: log(0.9) = −0.105, nearly flat → tiny gradient.
+<br>Non-saturating: −log(0.1) = <b>2.303</b> → strong gradient. Same goal, better signal.</li>
+<li>The two D losses are <b>added</b> (not divided, not a ratio).</li>
+</ul>
+</div></details>
+
+<details class="part" id="loop"><summary>4 · Training loop &amp; code bugs</summary><div class="body">
+<p>Alternate: one D step, then one G step.</p>
+<pre>z = torch.randn(batch, 100)          # noise → G → fake  (FC GAN)
+fake = G(z)
+
+# ---- D step ----
+opt_D.zero_grad()                                              # (1) reset grads
+loss_D = bce(D(real), ones) + bce(D(fake.detach()), zeros)     # (2) detach  (3) fake → zeros
+loss_D.backward(); opt_D.step()
+
+# ---- G step ----
+opt_G.zero_grad()
+loss_G = bce(D(fake), ones)          # (4) NO detach; labels = ones
+loss_G.backward(); opt_G.step()</pre>
+<table>
+<tr><th>Line</th><th>Why</th></tr>
+<tr><td><code>zero_grad()</code></td><td>PyTorch <b>adds</b> new gradients to old ones. Forget it → each step uses the sum of all past gradients.</td></tr>
+<tr><td><code>fake.detach()</code> in the D step</td><td>cuts the link to G, so D's loss doesn't push gradients into G</td></tr>
+<tr><td>no detach in the G step</td><td>G <b>needs</b> its gradient to flow back <b>through D</b> into G</td></tr>
+<tr><td>fake → <code>zeros</code> in D, → <code>ones</code> in G</td><td>D learns "fake = 0"; G wants D to say "real = 1"</td></tr>
+</table>
+<p><b>Apr-2026 bug question:</b> the D step had 3 flaws: <b>missing zero_grad</b>, <b>fake loss used real_labels</b>, <b>missing .detach()</b>. "Take the ratio of the losses" was the wrong option.</p>
+<p><b>Gradient accumulation, numeric</b> (lr = 0.01): D's grads are zeroed each iteration, G's are not.</p>
+<pre>iter 1: D grad 0.6, G grad 0.5     iter 2: D grad 0.4, G grad 0.2
+D (zeroed):     θ_D ← θ_D − 0.01·0.4         = θ_D − 0.004
+G (not zeroed): θ_G ← θ_G − 0.01·(0.5 + 0.2) = θ_G − 0.007</pre>
+<ul><li>Update G against a D that hasn't been updated → G is "training against an outdated discriminator" → instability.</li></ul>
+</div></details>
+
+<details class="part" id="act"><summary>5 · Output activations</summary><div class="body">
+<table>
+<tr><th>Network</th><th>Last layer</th><th>Why</th></tr>
+<tr><td><b>G</b></td><td><b>Tanh</b></td><td>images normalised with <code>Normalize((0.5,),(0.5,))</code> lie in <b>[−1, 1]</b>; Tanh outputs (−1, 1)</td></tr>
+<tr><td><b>D</b></td><td><b>Sigmoid</b></td><td>outputs a probability in (0, 1). (Or raw logits + <code>BCEWithLogitsLoss</code>.)</td></tr>
+</table>
+<ul><li>Pixels in [0, 1] (just <code>ToTensor()</code>) → G would use Sigmoid instead.</li></ul>
+</div></details>
+
+<details class="part" id="arch"><summary>6 · Architectures</summary><div class="body">
+<p><b>FC GAN:</b> plain Linear layers. G: 100 → 256 → 512 → 784 (28×28 image). Params per layer = n_in·n_out + n_out.</p>
+<p><b>DCGAN</b> (conv GAN) rules:</p>
+<ul>
+<li>D: <b>strided conv</b>; G: <b>transposed conv</b>. No pooling.</li>
+<li>BatchNorm everywhere <b>except G's output and D's input</b>.</li>
+<li>No FC hidden layers. G: ReLU (Tanh at the end). D: LeakyReLU.</li>
+</ul>
+<pre>transposed conv output = (N − 1)·S − 2P + K
+K = 4, S = 2, P = 1 → size doubles:  7 → (6)·2 − 2 + 4 = 14</pre>
+<p><b>StyleGAN:</b> a mapping network turns z into w; <b>AdaIN</b> injects the style per channel; originally grown progressively (small → large images).</p>
+</div></details>
+
+<details class="part" id="fail"><summary>7 · Failure modes</summary><div class="body">
+<table>
+<tr><th>Symptom</th><th>Meaning</th><th>Fix</th></tr>
+<tr><td>D(real) → 0.999, D(fake) → 0.0001</td><td><b>D too strong → vanishing gradient for G</b></td><td>non-saturating loss, WGAN, weaker D / lower D lr</td></tr>
+<tr><td>G gives the same few images for any z</td><td><b>Mode collapse</b></td><td>minibatch discrimination, feature matching, WGAN</td></tr>
+<tr><td>Losses swing forever</td><td>non-convergence (two-player game)</td><td>smaller lr, regularise D, WGAN-GP</td></tr>
+<tr><td>Low loss but ugly images</td><td>GAN loss ≠ image quality</td><td>look at samples; <b>FID (lower = better)</b></td></tr>
+</table>
+</div></details>
+
+<details class="part" id="traps"><summary>8 · Traps</summary><div class="body">
+<ul>
+<li>Best output in stable training: <b>D(real) = D(fake) = 0.5</b>, not 0.9 / 0.1.</li>
+<li>D loss near 0 is <b>bad</b>: D wins, G gets no gradient. At equilibrium D loss = 1.386.</li>
+<li>D(real) ≈ 1, D(fake) ≈ 0 → "D too strong", <b>not</b> "mode collapse has definitely occurred" (you can't tell that from D's outputs), and D does not stop updating.</li>
+<li>D step: <code>.detach()</code> + fake labelled 0. G step: no detach + fake labelled 1.</li>
+<li>Missing <code>zero_grad()</code> → gradients <b>sum</b> across iterations.</li>
+<li>D losses are <b>added</b>.</li>
+<li>G: <b>Tanh</b> for [−1, 1] images. D: <b>Sigmoid</b>.</li>
+<li>G's input is <b>random noise from a latent space</b>, not an image.</li>
+<li>GAN can sample but can't give P(x) (implicit density).</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week5.html">← Week 5</a><a href="week7.html">Week 7 · RNN &amp; LSTM →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>

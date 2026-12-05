@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Week 2 · PyTorch</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css"></head>
+<body><button class="theme" onclick="toggleTheme()">◐ Theme</button>
+<div class="layout"><nav>
+<a href="../index.html#w2">← <b>W2 PYQs</b></a>
+<h2>Theory</h2>
+<a href="week1.html"><b>Week 1 · The Neuron</b></a>
+<a href="week2.html" class="cur"><b>Week 2 · PyTorch</b></a>
+<div class="sub">
+<a href="#tensor">1 · Tensors</a>
+<a href="#shape">2 · Shape operations</a>
+<a href="#value">3 · Value operations</a>
+<a href="#memory">4 · Memory &amp; device</a>
+<a href="#autograd">5 · Autograd</a>
+<a href="#loop">6 · Module &amp; training loop</a>
+<a href="#modes">7 · train / eval: Dropout &amp; BatchNorm</a>
+<a href="#data">8 · Data &amp; transforms</a>
+<a href="#traps">9 · Traps</a>
+</div>
+<a href="week3.html"><b>Week 3 · CNN</b></a>
+<a href="week5.html"><b>Week 5 · Optimisation</b></a>
+<a href="week6.html"><b>Week 6 · GANs</b></a>
+<a href="week7.html"><b>Week 7 · RNN &amp; LSTM</b></a>
+<a href="week8.html"><b>Week 8 · Seq2Seq &amp; GRU</b></a>
+</nav><main>
+<h1>Week 2 · PyTorch</h1>
+<pre>Week 1 on paper  →  Week 2 in code
+data (Dataset, DataLoader, transforms) → tensors → model (nn.Module) → loss → backward (autograd) → optimizer.step()</pre>
+<div class="expand"><button onclick="setAll(true)">Show all</button> <button onclick="setAll(false)">Hide all</button></div>
+
+<details class="part" id="tensor"><summary>1 · Tensors</summary><div class="body">
+<ul>
+<li>Tensor = n-dimensional array (like a NumPy array) that can live on the GPU and track gradients.</li>
+<li><code>x.shape</code>: size of each dim. Read left → right: outermost → innermost bracket.</li>
+<li><code>x.numel()</code> = product of the shape = total elements. <code>(4,3,2)</code> → 24.</li>
+<li><code>x.element_size()</code> = bytes per element. Memory = <code>numel × element_size</code>.</li>
+</ul>
+<table>
+<tr><th>dtype</th><th>bytes</th><th>default for</th></tr>
+<tr><td>float32</td><td>4</td><td><code>torch.tensor([1.0])</code>, <code>randn</code></td></tr>
+<tr><td>float16</td><td>2</td><td></td></tr>
+<tr><td>int64</td><td>8</td><td><code>torch.tensor([1, 2])</code></td></tr>
+<tr><td>uint8</td><td>1</td><td>raw image pixels</td></tr>
+</table>
+<h3>Indexing</h3>
+<ul>
+<li>An integer index <b>removes</b> that dim. A <code>:</code> keeps it.</li>
+<li><code>t</code> shape (1,3,3): <code>t[0, :, 1]</code> → take block 0, all rows, column 1 → shape (3,).</li>
+<li>Counting brackets gives the shape: <code>[[[1,2],[3,4]]]</code> → (1,2,2).</li>
+</ul>
+</div></details>
+
+<details class="part" id="shape"><summary>2 · Shape operations</summary><div class="body">
+<table>
+<tr><th>Op</th><th>Does</th><th>Example</th></tr>
+<tr><td><code>unsqueeze(d)</code></td><td>Adds a size-1 dim at position d</td><td>(3,) → <code>unsqueeze(0)</code> (1,3), <code>unsqueeze(1)</code> (3,1)</td></tr>
+<tr><td><code>squeeze()</code></td><td>Removes <b>all</b> size-1 dims</td><td>(1,5,1,3,1) → (5,3)</td></tr>
+<tr><td><code>squeeze(d)</code></td><td>Removes dim d <b>only if</b> it's size 1, else no change</td><td>(1,5,1,3,1).squeeze(0) → (5,1,3,1)</td></tr>
+<tr><td><code>stack(list, dim)</code></td><td><b>New</b> dim of size len(list) at position dim. All same shape.</td><td>3 × (4,): dim=0 → (3,4), dim=1 → (4,3)</td></tr>
+<tr><td><code>cat(list, dim)</code></td><td>Joins along an <b>existing</b> dim</td><td>2 × (1,3), dim=0 → (2,3)</td></tr>
+<tr><td><code>view(...)</code> / <code>reshape(...)</code></td><td>Same elements, new shape. <code>-1</code> = "work it out"</td><td>(2,2) → <code>view(4)</code> (4,)</td></tr>
+<tr><td><code>flatten()</code></td><td>Everything into 1D. <code>flatten(1)</code> keeps the batch dim</td><td>(3,128,128) → (49152,)</td></tr>
+<tr><td><code>permute(order)</code></td><td>Reorders dims by index</td><td>HWC (224,224,3) → <code>permute(2,0,1)</code> → CHW (3,224,224)</td></tr>
+<tr><td><code>transpose(a,b)</code></td><td>Swaps exactly two dims</td><td>(H,W,C).transpose(0,2) → (C,W,H) ✗ for HWC→CHW</td></tr>
+<tr><td><code>matmul(A,B)</code></td><td>(n,k) @ (k,m) → (n,m)</td><td>(3,1) @ (1,3) → (3,3)</td></tr>
+</table>
+<ul>
+<li>Flatten an image 3 ways: <code>flatten()</code>, <code>reshape(-1)</code>, <code>view(-1)</code>. <code>squeeze</code>/<code>unsqueeze</code> do <b>not</b> flatten.</li>
+<li><code>view</code>/<code>reshape</code> to (C,H,W) from (H,W,C) gives the right shape but <b>scrambles</b> the pixels. To move dims you need <code>permute</code>.</li>
+<li>Permuting twice with the same order (0,2,1) undoes it: back to the original shape.</li>
+<li><b>Broadcasting:</b> align shapes from the right; each pair must be equal or 1. (2,3) + (3,) works; (2,3) + (2,) fails.</li>
+</ul>
+</div></details>
+
+<details class="part" id="value"><summary>3 · Value operations</summary><div class="body">
+<table>
+<tr><th>Op</th><th>Does</th></tr>
+<tr><td><code>clamp(x, min, max)</code></td><td>Below min → min, above max → max, else unchanged. Applied element-wise.</td></tr>
+<tr><td><code>sum(dim=d)</code></td><td>Adds along dim d and <b>removes</b> it. (2,3).sum(dim=1) → (2,): one total per row.</td></tr>
+<tr><td><code>mean(dim=0)</code></td><td>Average down the rows (per column). <code>keepdim=True</code> keeps the dim as size 1.</td></tr>
+<tr><td><code>tril(x)</code></td><td>Keeps the <b>lower</b> triangle (incl. diagonal), zeros above. <code>triu</code> = upper.</td></tr>
+</table>
+</div></details>
+
+<details class="part" id="memory"><summary>4 · Memory &amp; device</summary><div class="body">
+<h3>Shared vs copied</h3>
+<table>
+<tr><th>Shares memory (change one → other changes)</th><th>Copies</th></tr>
+<tr><td><code>view</code>, slicing, <code>torch.from_numpy</code>, <code>.numpy()</code></td><td><code>torch.tensor(...)</code>, <code>.clone()</code></td></tr>
+</table>
+<p><code>y = x.view(4); y[1] = 10</code> → <b>x changes too</b>.</p>
+<h3>Device (CPU / GPU)</h3>
+<ul>
+<li>Model and input must be on the <b>same device</b>, otherwise RuntimeError.</li>
+<li><code>model.to(device)</code> moves the model in place.</li>
+<li><code>x.to(device)</code> returns a <b>new</b> tensor → must reassign: <code>x = x.to(device)</code>.</li>
+<li>NumPy only lives on the CPU. <code>gpu_tensor.numpy()</code> → <b>RuntimeError</b>. Fix: <code>gpu_tensor.cpu().numpy()</code> (add <code>.detach()</code> if it requires grad).</li>
+</ul>
+</div></details>
+
+<details class="part" id="autograd"><summary>5 · Autograd</summary><div class="body">
+<ul>
+<li>Autograd = PyTorch does Week 1's chain rule for you.</li>
+<li><code>requires_grad=True</code> → PyTorch records every operation on it (the <b>computational graph</b>).</li>
+<li><code>loss.backward()</code> → walks the graph backwards, fills <code>.grad</code> of every leaf with <code>∂loss/∂leaf</code>.</li>
+<li><b>Gradients accumulate:</b> <code>backward()</code> <b>adds</b> to <code>.grad</code>. Call backward twice without zeroing → doubled gradient. Hence <code>optimizer.zero_grad()</code> every step.</li>
+<li><code>torch.no_grad()</code> → no graph is built → saves memory, faster. Use for evaluation. It doesn't change weights or devices.</li>
+<li>ReLU gradient in PyTorch: 1 if x &gt; 0, <b>0 if x ≤ 0</b> (including x = 0). <code>relu([-2,0,3]).sum()</code> → grad <code>[0,0,1]</code>.</li>
+<li><code>sum()</code> passes gradient 1 to every element.</li>
+</ul>
+</div></details>
+
+<details class="part" id="loop"><summary>6 · Module &amp; training loop</summary><div class="body">
+<pre>class Net(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc = nn.Linear(10, 5)          # registered → in model.parameters()
+    def forward(self, x):
+        return self.fc(x)</pre>
+<ul>
+<li>Only <code>nn.Parameter</code> or sub-modules (<code>nn.Linear</code>…) get <b>registered</b> → appear in <code>model.parameters()</code> → the optimizer updates them.</li>
+<li>A plain tensor attribute, even with <code>requires_grad=True</code>, is <b>not</b> registered → never updated.</li>
+</ul>
+<h3>The loop (this order)</h3>
+<pre>model.train()
+for x, y in loader:
+    optimizer.zero_grad()      # 1. clear old grads
+    out  = model(x)            # 2. forward
+    loss = loss_fn(out, y)     # 3. loss
+    loss.backward()            # 4. gradients
+    optimizer.step()           # 5. w ← w − η·grad</pre>
+<ul>
+<li>Missing <code>zero_grad()</code> → gradients accumulate across iterations → wrong updates.</li>
+<li><code>zero_grad()</code> can go anywhere before <code>backward()</code>.</li>
+<li><b>Inference:</b> <code>model.eval()</code> <b>+</b> <code>with torch.no_grad():</code>. Both, because they do different jobs.</li>
+<li><code>nn.CrossEntropyLoss</code> / <code>nn.BCEWithLogitsLoss</code> take raw scores (logits): no softmax/sigmoid before them. <code>nn.BCELoss</code> expects probabilities (after sigmoid).</li>
+</ul>
+</div></details>
+
+<details class="part" id="modes"><summary>7 · train / eval: Dropout &amp; BatchNorm</summary><div class="body">
+<table>
+<tr><th></th><th><code>model.train()</code></th><th><code>model.eval()</code></th></tr>
+<tr><td>Does</td><td colspan="2">Only switches the behaviour of <b>Dropout</b> and <b>BatchNorm</b>. Does <b>not</b> turn gradients on/off, reset params, or clear grads.</td></tr>
+<tr><td>Dropout</td><td>Randomly zeros each neuron with prob p; survivors × 1/(1−p)</td><td>Off: nothing dropped</td></tr>
+<tr><td>BatchNorm</td><td>Uses the current batch's mean/var; updates running averages</td><td>Uses the stored running averages</td></tr>
+</table>
+<ul>
+<li>Only Dropout and BatchNorm differ between modes. Remove <b>both</b> → train and eval outputs are identical.</li>
+<li><b>Dropout is random every forward pass</b>, independently. Past epochs say nothing about the next one. No dropout ever at inference.</li>
+<li><b>BatchNorm:</b> <code>x̂ = (x − mean_batch)/√(var_batch + ε)</code>, then <code>γ·x̂ + β</code>.
+  <ul>
+  <li>Mean/var taken over the <b>batch dim</b> (<code>dim=0</code>), one per feature/channel.</li>
+  <li>Learnable params = <b>2 × channels</b> (γ and β). Running mean/var are stored but not learnable.</li>
+  <li>Conv output (N, H, W, C=64) → 128 params. Batch size and H×W don't matter.</li>
+  </ul></li>
+<li><b>LayerNorm</b> normalises over the features of <b>each sample</b> (<code>dim=-1</code>) instead of across the batch.</li>
+</ul>
+</div></details>
+
+<details class="part" id="data"><summary>8 · Data &amp; transforms</summary><div class="body">
+<h3>Dataset &amp; DataLoader</h3>
+<ul>
+<li><code>Dataset</code> = gives one (x, y) at a time. <code>DataLoader</code> = groups them into batches, shuffles.</li>
+<li>Batches per epoch = <code>⌈N / batch_size⌉</code>. 1050 / 32 → 32 full batches + one of 26.</li>
+<li>Code that assumes a fixed batch size breaks on the smaller last batch → <code>drop_last=True</code> drops it.</li>
+</ul>
+<h3>Transforms</h3>
+<ul>
+<li><code>transform=</code> must be <b>passed</b> to the dataset. Defined but not passed → dataset returns plain <b>PIL images</b>.</li>
+<li><code>ToTensor()</code>: PIL (H,W,C) uint8 0–255 → tensor (C,H,W) float <b>0–1</b>.</li>
+<li><code>Normalize(mean, std)</code>: <code>(x − mean)/std</code> per channel. Works on <b>tensors</b> → must come <b>after</b> <code>ToTensor()</code>.</li>
+<li>One value per channel, as a sequence. Grayscale: <code>Normalize((0.2860,), (0.3530,))</code>, note the comma = 1-tuple. RGB: 3 values.</li>
+<li><code>Normalize((0.5,), (0.5,))</code> maps [0,1] → [−1,1].</li>
+</ul>
+<h3>Augmentation</h3>
+<ul>
+<li>Augmentation = <b>random</b> changes to training images (new variety each epoch) → better generalisation.</li>
+<li>Augmentation: <code>RandomResizedCrop</code>, <code>RandomHorizontalFlip</code>, <code>RandomRotation</code>, <code>ColorJitter</code>.</li>
+<li>Not augmentation (deterministic preprocessing): <code>Resize</code>, <code>ToTensor</code>, <code>Normalize</code>.</li>
+<li>Train pipeline only. Test pipeline = Resize + ToTensor + Normalize.</li>
+</ul>
+</div></details>
+
+<details class="part" id="traps"><summary>9 · Traps</summary><div class="body">
+<ul>
+<li><code>model.train()</code> ≠ enabling gradients. That's autograd's default; <code>no_grad()</code> turns it off.</li>
+<li><code>stack</code> adds a dim, <code>cat</code> doesn't.</li>
+<li><code>squeeze(d)</code> on a non-1 dim does nothing.</li>
+<li><code>x.to(device)</code> without reassigning does nothing to x.</li>
+<li><code>view</code> shares memory: editing y edits x.</li>
+<li>Normalize before ToTensor → error (needs a tensor).</li>
+<li>ReLU grad at exactly 0 = 0.</li>
+<li>BatchNorm params = 2C, not 4C (running stats aren't learnable).</li>
+<li><code>torch.tensor([1,2,3])</code> is int64 (8 bytes), not float32.</li>
+</ul>
+</div></details>
+
+<div class="pager"><a href="week1.html">← Week 1</a><a href="week3.html">Week 3 · CNN →</a></div>
+</main></div>
+<script src="script.js"></script></body></html>
